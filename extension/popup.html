@@ -1,0 +1,87 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>SynthCode</title>
+    <link rel="stylesheet" href="popup.css">
+  </head>
+  <body>
+    <main class="shell">
+      <header class="topbar">
+        <div class="brand">
+          <svg class="brand-icon" viewBox="0 0 48 48" fill="none" xmlns="http://www.w3.org/2000/svg">
+            <rect width="48" height="48" rx="10" fill="url(#brandGradient)"/>
+            <path d="M14 17L7 24L14 31" stroke="#34D399" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/>
+            <path d="M34 17L41 24L34 31" stroke="#60A5FA" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/>
+            <path d="M28 12L20 36" stroke="#FFFFFF" stroke-width="4" stroke-linecap="round"/>
+            <defs>
+              <linearGradient id="brandGradient" x1="0" y1="0" x2="48" y2="48" gradientUnits="userSpaceOnUse">
+                <stop stop-color="#4F46E5"/>
+                <stop offset="1" stop-color="#7C3AED"/>
+              </linearGradient>
+            </defs>
+          </svg>
+          <div class="brand-title">
+            <p class="kicker">SynthCode</p>
+            <h1>Repository scan</h1>
+          </div>
+        </div>
+        <div class="header-actions">
+          <span id="healthDot" class="health-dot" title="Checking API status..." data-online="false"></span>
+          <output id="statusPill" class="status-pill">Ready</output>
+        </div>
+      </header>
+
+      <section class="panel" aria-labelledby="repoHeading">
+        <h2 id="repoHeading">Current repository</h2>
+        <p id="repoName" class="repo-name">Open a GitHub repository tab.</p>
+        
+        <div id="scoreBlock" class="score-block" hidden>
+          <div class="score-main-display">
+            <div class="gauge-container" id="gaugeContainer">
+              <svg class="gauge-svg" viewBox="0 0 72 72">
+                <circle class="gauge-bg" cx="36" cy="36" r="30"/>
+                <circle id="gaugeFill" class="gauge-fill" cx="36" cy="36" r="30"/>
+              </svg>
+              <div id="gaugeCenterText" class="gauge-center-text">0%</div>
+            </div>
+            <div class="score-info">
+              <span id="scoreValue" class="score-value">0%</span>
+              <span id="scoreLabel" class="score-label">No score</span>
+              <span id="modelTypeBadge" class="kicker" style="font-size: 9px; margin-top: 2px;"></span>
+            </div>
+          </div>
+          <small id="scoreMeta">Not scanned yet</small>
+
+          <div id="signalChart" class="signal-chart" hidden></div>
+        </div>
+
+        <button id="scanButton" class="primary-button" type="button">Scan repository</button>
+      </section>
+
+      <details id="historyDetails" class="panel history-section" style="padding: 10px 14px;">
+        <summary>Recent Scans (<span id="historyCount">0</span>)</summary>
+        <ul id="historyList" class="history-list">
+          <li style="color: var(--sc-text-muted); font-size: 11px;">No scan history yet</li>
+        </ul>
+      </details>
+
+      <section class="panel" aria-labelledby="settingsHeading">
+        <h2 id="settingsHeading">Settings</h2>
+        <label class="field">
+          <span>API endpoint</span>
+          <input id="apiBaseUrl" type="url" placeholder="http://localhost:8000">
+        </label>
+        <button id="saveSettings" class="secondary-button" type="button">Save settings</button>
+      </section>
+
+      <aside class="notice" aria-label="Important notice">
+        <strong>Important Notice</strong>
+        <p>SynthCode provides predictions based on pattern analysis and heuristics. Treat results as one data point in a broader evaluation, never as definitive proof.</p>
+        <p>Use responsibly. When in doubt, have a conversation, not a conclusion.</p>
+      </aside>
+    </main>
+    <script src="popup.js"></script>
+  </body>
+</html>
