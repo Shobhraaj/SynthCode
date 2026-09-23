@@ -1,222 +1,179 @@
 # SynthCode
 
-SynthCode is a Manifest V3 browser extension and Phase 2 FastAPI backend for surfacing AI-generated code confidence signals on GitHub repository pages.
+SynthCode is a Manifest V3 browser extension and FastAPI backend service for surfacing AI-generated code confidence signals on GitHub repository pages.
 
-This now includes the Phase 2 backend and AI-integration scaffold described in `phase2_backend_ai_plan.md`.
+This repository now features the **Phase 3 Update**: a modern, glassmorphic UI overhaul and an upgraded ML pipeline fine-tuning `microsoft/codebert-base` transformers for code detection.
 
-Implemented now:
+---
 
-- GitHub repository detection through the extension content script
-- Badge injection beside the repository title
-- Sidebar score card with file-level signals and disclaimer
-- Popup UI with scan controls and API endpoint settings
-- `chrome.storage.local` result caching
-- FastAPI API gateway with queued job/status/results endpoints
-- GitHub API fetcher using repository tree and contents APIs
-- Stratified file sampler for supported source files
-- Heuristic signal analyzer with composite scoring
-- Ensemble scorer that combines ML-style and heuristic signals
-- Optional HTTP client for the separate inference service
-- Extension polling support for queued jobs, `result_url`, failed, and timeout states
-- Root `main.py` compatibility shim for `uvicorn main:app --reload`
+## What's Implemented
 
-Scaffolded for production:
+### Track A — Modern Extension UI
+- **Glassmorphic Aesthetic**: Translucent backdrop blur (`backdrop-filter: blur(14px)`), glowing HSL border accents, and crisp Inter typography.
+- **SVG Circular Gauge**: Animated circular score progress gauge with counter animation.
+- **Signal Breakdown Chart**: Visual bar breakdown displaying top heuristic and transformer model signals.
+- **API Health Dot**: Real-time API backend connectivity status dot in the extension popup.
+- **Scan History**: Timeline of recent repository scans stored in `chrome.storage.local`.
+- **Badge & Card Overlay**: Injected badge beside GitHub repository titles, sidebar score card, and mini file-level score indicators.
+- **PNG Icon Package**: Multi-resolution PNG icon set (16x16, 32x32, 48x48, 128x128) in manifest version 2.0.0.
 
-- Redis cache helper, sliding-window rate limiter, and in-memory fallback
-- PostgreSQL SQLAlchemy models and initial Alembic migration
-- Celery worker app and analysis task shell
-- Separate `inference/` FastAPI service for CodeBERT-style batch prediction
-- Inference model loader, predictor, schemas, and heuristic fallback
-- Dataset collection, generation, preprocessing, training, and evaluation placeholders
-- Dockerfiles, Docker Compose stack, env examples, and GitHub Actions CI
+### Track B — CodeBERT ML Pipeline & Backend
+- **Data Preparation (`prepare_dataset.py`)**: Code cleaning, hash deduplication, and stratified 80/10/10 train/val/test splits.
+- **CodeBERT Fine-Tuning (`train_codebert.py`)**: Fine-tunes `microsoft/codebert-base` on binary classification with sliding-window tokenization, targeting ≥85% accuracy.
+- **Model Evaluation (`evaluate.py`)**: Evaluation suite supporting both token-baseline JSON models and HuggingFace Transformer model directories.
+- **Inference Service Upgrade (`model_loader.py`, `predictor.py`, `config.py`)**: Support for fine-tuned CodeBERT model weights with automatic CPU/GPU device selection and confidence scores.
+- **Ensemble Scorer (`scorer.py`, `schemas.py`)**: Increased ML prediction weight to 0.80 for CodeBERT, returning `model_type`, confidence score, and repository `signal_breakdown`.
+
+### Track C — Automated Tests & CI
+- Extension background and popup smoke test suites (`tests/extension-smoke.test.js`, `tests/popup-smoke.test.js`).
+- Pytest test suite for backend services (`backend/tests/test_services/`).
+- GitHub Actions CI workflow running JS smoke tests and Python pytest checks (`.github/workflows/ci.yml`).
+
+---
 
 ## Project Structure
 
 ```text
 .
-+-- extension/
-|   +-- manifest.json
-|   +-- background.js
-|   +-- content.js
-|   +-- content.css
-|   +-- popup.html
-|   +-- popup.css
-|   +-- popup.js
-|   +-- icons/icon.svg
-+-- tests/extension-smoke.test.js
-+-- .github/workflows/ci.yml
-+-- backend/
-|   +-- Dockerfile
-|   +-- pyproject.toml
-|   +-- alembic.ini
-|   +-- .env.example
-|   +-- app/
-|   |   +-- api/v1/
-|   |   +-- services/
-|   |   +-- workers/
-|   |   +-- cache/
-|   |   +-- db/
-|   |   +-- models/
-|   +-- tests/test_services/
-+-- inference/
-|   +-- Dockerfile.gpu
-|   +-- pyproject.toml
-|   +-- .env.example
-|   +-- app/
-|   +-- ml/
-+-- docker-compose.yml
-+-- main.py
-+-- requirements.txt
-+-- synthcode_planning.md
-+-- phase2_backend_ai_plan.md
+├── extension/
+│   ├── manifest.json
+│   ├── background.js
+│   ├── content.js
+│   ├── content.css
+│   ├── popup.html
+│   ├── popup.css
+│   ├── popup.js
+│   └── icons/
+│       ├── icon.svg
+│       ├── icon16.png
+│       ├── icon32.png
+│       ├── icon48.png
+│       └── icon128.png
+├── tests/
+│   ├── extension-smoke.test.js
+│   └── popup-smoke.test.js
+├── .github/workflows/ci.yml
+├── backend/
+│   ├── Dockerfile
+│   ├── pyproject.toml
+│   ├── alembic.ini
+│   ├── app/
+│   │   ├── api/v1/
+│   │   ├── services/
+│   │   ├── cache/
+│   │   ├── db/
+│   │   └── models/
+│   └── tests/test_services/
+├── inference/
+│   ├── Dockerfile.gpu
+│   ├── pyproject.toml
+│   ├── app/
+│   │   ├── config.py
+│   │   ├── main.py
+│   │   ├── model_loader.py
+│   │   ├── predictor.py
+│   │   └── schemas.py
+│   └── ml/
+│       ├── prepare_dataset.py
+│       ├── train_codebert.py
+│       ├── train.py
+│       └── evaluate.py
+├── docker-compose.yml
+├── main.py
+└── requirements.txt
 ```
+
+---
 
 ## How Repository Scanning Works
 
-When you open a GitHub repository page, the content script reads the URL to identify the `owner` and `repo`, then asks the background service worker for a score. The service worker first checks `chrome.storage.local`; cached results are reused for 24 hours to avoid repeated scans.
+1. When you open a GitHub repository page, the content script reads the URL (`owner/repo@branch`) and requests a scan from the extension background service worker.
+2. The background worker checks `chrome.storage.local` for cached results (valid for 24 hours).
+3. If uncached, the extension sends a request to `POST /api/v1/analyze`.
+4. The backend fetches repository tree structure, samples source files, runs heuristic analysis (naming entropy, comment uniformity, structure repetition, boilerplate ratio), and calls the CodeBERT inference service.
+5. The **Ensemble Scorer** combines heuristic and transformer predictions (weighted 80% ML / 20% heuristic for CodeBERT) into an overall confidence score:
+   - **`human`**: overall score < 30%
+   - **`mixed`**: overall score 30% – 50%
+   - **`AI-coded`**: overall score > 50%
+6. The extension renders the confidence score as an animated badge, glassmorphic sidebar card, per-file score tags, and detailed popup overview.
 
-If there is no fresh cache entry, the extension sends:
+> **Note**: SynthCode predictions are probabilistic signals based on statistical patterns and models. They should be treated as one input in evaluation, never as definitive proof.
 
-```json
-{
-  "owner": "username",
-  "repo": "repo-name",
-  "branch": "main",
-  "force_rescan": false
-}
-```
+---
 
-to `POST /api/v1/analyze` on the configured API endpoint. The backend returns a `job_id`; the extension polls `GET /api/v1/status/{job_id}` until the result is embedded in the status response or available at `result_url`.
+## Running The Local Backend
 
-The Phase 2 backend fetches a repository tree from GitHub, filters and samples source files, fetches raw file contents, runs heuristic analysis, optionally calls the separate inference service, then combines those signals into an overall score:
-
-- `human`: score below 30%
-- `mixed`: score from 30% to 50%
-- `AI-coded`: score above 50%
-
-The extension renders that confidence as a badge beside the GitHub repository name, a sidebar score card, and a per-file mini badge on file pages. If the backend is not running, the extension falls back to a deterministic mock score so the UI can still be tested.
-
-ML inference is disabled by default with `INFERENCE_ENABLED=false`; in that mode, the ensemble uses heuristic scores as the ML stand-in. Now that the baseline model weights are available under `inference/ml/weights`, you can set `INFERENCE_ENABLED=true` and run the inference service to use the trained token-based model.
-
-## Phase 2 Backend Features
-
-The backend is now split into focused modules under `backend/app`:
-
-- `api/v1/`: health, analyze, status, and results routes.
-- `services/github_fetcher.py`: GitHub repo validation, tree fetching, file content fetching, PAT auth, and rate-limit awareness.
-- `services/sampler.py`: supported extension filtering, generated/vendor exclusion, size limits, and stratified sampling.
-- `services/heuristic.py`: comment uniformity, naming entropy, boilerplate ratio, structure repetition, comment/code ratio, and import-style signals.
-- `services/inference_client.py`: async HTTP client for `/predict/batch` with retry behavior.
-- `services/scorer.py`: file-size-weighted ensemble scoring and `human` / `mixed` / `AI-coded` labeling.
-- `services/pipeline.py`: end-to-end repository analysis orchestration.
-- `cache/redis_client.py`: JSON cache helper and sliding-window rate limiter.
-- `models/db.py`: SQLAlchemy tables for repo analyses, file scores, and API usage.
-- `db/migrations/versions/0001_initial_schema.py`: initial Alembic schema and indexes.
-
-The local API currently uses in-memory job/result state for fast development. Redis, PostgreSQL, and Celery are present as production-ready integration points.
-
-## Phase 2 Inference Features
-
-The separate inference service under `inference/app` exposes:
-
-- `GET /health`
-- `POST /predict/batch`
-
-It includes:
-
-- Config-driven model path, device, batch size, token window, and overlap.
-- Model/tokenizer loading through Hugging Face Transformers when weights are available.
-- Batch prediction and token-window chunking.
-- Heuristic fallback prediction when model dependencies or weights are unavailable.
-- Data preparation script (`prepare_dataset.py`) to fetch and process `basakdemirok/AIGCodeSet` using Hugging Face `datasets`.
-- A fully trained token-based heuristic baseline model utilizing weights generated via `inference/ml/train.py`, achieving ~72.7% accuracy.
-
-## Note - SynthCode results should always be treated as a signal, not proof.
-
-## Run The Backend
-
+### 1. Setup Environment
 ```bash
 python -m venv .venv
+# On Windows:
 .venv\Scripts\activate
+# On Linux/macOS:
+source .venv/bin/activate
+
 pip install -r requirements.txt
-uvicorn main:app --reload
 ```
 
-The API will be available at `http://localhost:8000`.
+### 2. Start API Gateway
+```bash
+uvicorn main:app --reload
+```
+The API gateway will run on `http://localhost:8000`.
 
-Useful endpoints:
-
+Endpoints:
 - `GET /api/v1/health`
 - `POST /api/v1/analyze`
 - `GET /api/v1/results/{owner}/{repo}`
 - `GET /api/v1/status/{job_id}`
 
-The unversioned route aliases are also mounted for development, so `/health`, `/analyze`, `/results/{owner}/{repo}`, and `/status/{job_id}` work too.
+---
 
-For real GitHub analysis, set `GITHUB_TOKEN` in your environment or in `backend/.env.example` when using Docker. Public repositories can work without a token, but the unauthenticated GitHub rate limit is much lower.
+## Training The CodeBERT Model
 
-The root `main.py` is a compatibility shim to `backend.app.main`, so existing local commands continue to work.
-
-## Run The Phase 2 Stack
-
+### 1. Prepare Dataset
 ```bash
-docker compose up --build
+python inference/ml/prepare_dataset.py
 ```
+Downloads `basakdemirok/AIGCodeSet`, removes duplicates, filters invalid sizes, and saves stratified splits into `inference/ml/dataset/`.
 
-Services:
+### 2. Fine-tune CodeBERT
+```bash
+python inference/ml/train_codebert.py --epochs 3 --batch_size 16
+```
+Fine-tunes `microsoft/codebert-base` and saves trained weights into `inference/ml/weights/codebert_model/`.
 
-- API gateway: `http://localhost:8000`
-- Inference service: `http://localhost:8001`
-- PostgreSQL: `localhost:5432`
-- Redis: `localhost:6379`
+### 3. Evaluate Model
+```bash
+python inference/ml/evaluate.py --model inference/ml/weights/codebert_model --input inference/ml/dataset/test.jsonl
+```
+Calculates Accuracy, Precision, Recall, F1 score, and ROC-AUC metrics.
 
-Docker Compose starts:
+---
 
-- `api`: FastAPI gateway
-- `worker`: Celery worker
-- `inference`: GPU-oriented inference service image
-- `db`: PostgreSQL 16
-- `redis`: Redis 7
+## Loading The Extension
 
-## Load The Extension
+1. Open Chrome or Edge and navigate to `chrome://extensions`.
+2. Enable **Developer mode** in the top right.
+3. Click **Load unpacked**.
+4. Select the `extension/` directory.
+5. Visit any GitHub repository page (e.g. `https://github.com/openai/openai-python`).
 
-1. Open Chrome or Edge.
-2. Go to `chrome://extensions`.
-3. Enable Developer mode.
-4. Choose **Load unpacked**.
-5. Select the `extension` directory.
-6. Open a GitHub repository page.
+---
 
-If the local backend is not running, the extension falls back to a deterministic mock score so the UI remains testable.
-
-## Test
+## Running Tests
 
 ```bash
-node --test tests/*.test.js
+# Run JavaScript extension and popup smoke tests
+node --test tests/extension-smoke.test.js tests/popup-smoke.test.js
+
+# Check extension JavaScript syntax
 node --check extension/background.js
 node --check extension/content.js
 node --check extension/popup.js
+
+# Verify Python compilation
 python -m compileall main.py backend inference
-python -m py_compile main.py
-python -m unittest discover -s tests -p "test_*.py"
-```
 
-Optional backend service tests:
-
-```bash
-pip install pytest
+# Run backend Python unit test suite
 python -m pytest backend/tests -q
 ```
-
-Last verified checks:
-
-- Extension smoke tests pass.
-- Extension JavaScript syntax checks pass.
-- Python compilation passes for `main.py`, `backend`, and `inference`.
-- FastAPI smoke check returns `200` for `/api/v1/health` and a valid response shape for `/api/v1/analyze`.
-- `pytest` was not installed in the local environment during the last verification, so backend service tests were added but not executed there.
-- Baseline model was successfully trained and evaluated against `basakdemirok/AIGCodeSet` with ~72.7% accuracy.
-
-## Current Limits
-
-The inference service now uses a trained token-based heuristic baseline model. A more advanced CodeBERT implementation remains scaffolded for future development. PostgreSQL persistence, Redis-backed job state/cache, and Celery execution are scaffolded, while the local API path currently keeps in-memory job/result state for fast development. The `basakdemirok/AIGCodeSet` dataset has been integrated and processed for baseline training.

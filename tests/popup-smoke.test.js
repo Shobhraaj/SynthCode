@@ -90,8 +90,24 @@ test("popup scan handles failure responses", async () => {
   assert.equal(elements.scanButton.disabled, false);
 });
 
+test("popup renders scan history", async () => {
+  const storage = {
+    SYNTHCODE_RECENT_SCANS: [
+      { repo: "openai/openai-python", score: 0.85, label: "AI-coded", time: "2026-05-28T10:00:00Z" }
+    ]
+  };
+  const { context, elements } = loadPopup({
+    tabUrl: "https://github.com/openai/openai-python",
+    storage
+  });
+
+  await context.init();
+  assert.equal(String(elements.historyCount.textContent), "1");
+});
+
 function loadPopup(overrides = {}) {
   const eventHandlers = {};
+  const storage = overrides.storage || {};
   const elements = {
     scanButton: makeElement("scanButton"),
     saveSettings: makeElement("saveSettings"),
@@ -101,7 +117,14 @@ function loadPopup(overrides = {}) {
     scoreValue: makeElement("scoreValue"),
     scoreLabel: makeElement("scoreLabel"),
     scoreMeta: makeElement("scoreMeta"),
-    apiBaseUrl: makeElement("apiBaseUrl")
+    apiBaseUrl: makeElement("apiBaseUrl"),
+    healthDot: makeElement("healthDot"),
+    gaugeFill: makeElement("gaugeFill"),
+    gaugeCenterText: makeElement("gaugeCenterText"),
+    signalChart: makeElement("signalChart"),
+    modelTypeBadge: makeElement("modelTypeBadge"),
+    historyList: makeElement("historyList"),
+    historyCount: makeElement("historyCount")
   };
   elements.scoreBlock.hidden = true;
 
@@ -109,9 +132,13 @@ function loadPopup(overrides = {}) {
     console,
     URL,
     Date,
+    fetch: async () => ({ ok: true }),
     document: {
       getElementById(id) {
-        return elements[id];
+        return elements[id] || makeElement(id);
+      },
+      createElement(tag) {
+        return makeElement(tag);
       },
       addEventListener(type, callback) {
         eventHandlers[type] = callback;
@@ -121,6 +148,19 @@ function loadPopup(overrides = {}) {
       tabs: {
         async query() {
           return [{ url: overrides.tabUrl || "https://github.com/openai/openai-python" }];
+        }
+      },
+      storage: {
+        local: {
+          async get(key) {
+            if (typeof key === "string") {
+              return { [key]: storage[key] };
+            }
+            return storage;
+          },
+          async set(values) {
+            Object.assign(storage, values);
+          }
         }
       },
       runtime: {
@@ -165,6 +205,9 @@ function makeElement(id) {
     value: "",
     dataset: {},
     listeners: {},
+    style: {},
+    appendChild() {},
+    innerHTML: "",
     addEventListener(type, callback) {
       this.listeners[type] = callback;
     }

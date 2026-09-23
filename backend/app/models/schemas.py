@@ -5,10 +5,8 @@ from typing import Literal
 
 from pydantic import BaseModel, Field
 
-
 RepoLabel = Literal["human", "mixed", "AI-coded"]
 JobState = Literal["queued", "processing", "completed", "failed", "timeout"]
-
 
 class AnalyzeRequest(BaseModel):
     owner: str = Field(..., min_length=1, max_length=120)
@@ -16,7 +14,6 @@ class AnalyzeRequest(BaseModel):
     branch: str = Field(default="main", min_length=1, max_length=180)
     force_rescan: bool = False
     client_id: str | None = None
-
 
 class FileScore(BaseModel):
     path: str
@@ -26,8 +23,8 @@ class FileScore(BaseModel):
     ml_score: float | None = Field(default=None, ge=0, le=1)
     heuristic_score: float | None = Field(default=None, ge=0, le=1)
     confidence: float = Field(default=0, ge=0, le=1)
+    ml_confidence: float | None = Field(default=None, ge=0, le=1)
     top_signals: list[str] = Field(default_factory=list)
-
 
 class AnalysisResult(BaseModel):
     owner: str
@@ -39,18 +36,18 @@ class AnalysisResult(BaseModel):
     file_scores: list[FileScore]
     scanned_at: datetime
     model_version: str
+    model_type: str = "codebert"
     confidence: float = Field(default=0, ge=0, le=1)
+    signal_breakdown: dict[str, float] = Field(default_factory=dict)
     explanation: list[str] = Field(default_factory=list)
     expires_at: datetime
     scanned_commit_sha: str | None = None
-
 
 class AnalyzeResponse(BaseModel):
     job_id: str
     status: JobState
     result_url: str | None = None
     result: AnalysisResult | None = None
-
 
 class JobStatus(BaseModel):
     job_id: str
@@ -60,7 +57,6 @@ class JobStatus(BaseModel):
     result_url: str | None = None
     result: AnalysisResult | None = None
     error: str | None = None
-
 
 class HealthResponse(BaseModel):
     status: str

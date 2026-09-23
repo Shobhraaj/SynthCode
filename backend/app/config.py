@@ -18,7 +18,6 @@ except ImportError:  # pragma: no cover - keeps source importable before deps in
             env_data.update(data)
             super().__init__(**env_data)
 
-
 class Settings(BaseSettings):
     APP_ENV: str = "development"
     APP_DEBUG: bool = True
@@ -48,11 +47,11 @@ class Settings(BaseSettings):
     CACHE_TTL_DB_DAYS: int = 7
     JOB_HISTORY_LIMIT: int = 300
     RESULT_STORE_LIMIT: int = 200
-    MODEL_VERSION: str = "phase2-heuristic-ensemble-v1"
+    MODEL_VERSION: str = "phase3-codebert-ensemble-v1"
+    ML_MODEL_TYPE: str = "codebert"
 
     class Config:
         env_file = ".env"
-
 
 @lru_cache
 def get_settings() -> Settings:

@@ -9,10 +9,9 @@ from backend.app.services.heuristic import HeuristicResult
 from backend.app.services.inference_client import MLFileScore
 from backend.app.services.heuristic import SIGNAL_WEIGHTS
 
-
 class EnsembleScorer:
-    ML_WEIGHT = 0.70
-    HEURISTIC_WEIGHT = 0.30
+    ML_WEIGHT = 0.80
+    HEURISTIC_WEIGHT = 0.20
     ML_WEIGHT_NO_CHUNKS = 0.20
     HEURISTIC_WEIGHT_NO_CHUNKS = 0.80
     CHUNKS_FOR_FULL_COVERAGE = 3
@@ -36,6 +35,7 @@ class EnsembleScorer:
         scanned_at = datetime.now(timezone.utc)
         ml_by_path = {score.path: score for score in ml_scores}
         file_scores: list[FileScore] = []
+        signal_totals: dict[str, float] = {}
 
         for file, heuristic in zip(files, heuristic_scores):
             ml_meta = ml_by_path.get(file.path, MLFileScore(path=file.path, score=heuristic.composite))
@@ -44,6 +44,13 @@ class EnsembleScorer:
             score = clamp((ml_weight * ml_score) + (heuristic_weight * heuristic.composite))
             confidence = self._file_confidence(ml_score, heuristic.composite, ml_meta.chunks_analyzed)
             top_signals = top_signal_names(heuristic)
+            
+            # Aggregate heuristic signals
+            h_dict = heuristic.asdict()
+            for s_name, s_val in h_dict.items():
+                if s_name != "composite":
+                    signal_totals[s_name] = signal_totals.get(s_name, 0.0) + s_val
+
             file_scores.append(
                 FileScore(
                     path=file.path,
@@ -57,9 +64,12 @@ class EnsembleScorer:
                 )
             )
 
+        n_files = max(1, len(file_scores))
+        signal_breakdown = {k: clamp(v / n_files) for k, v in signal_totals.items()}
         overall = weighted_mean(file_scores)
         confidence = weighted_confidence(file_scores)
         explanation = build_repo_explanation(file_scores)
+        
         return AnalysisResult(
             owner=owner,
             repo=repo,
@@ -70,7 +80,9 @@ class EnsembleScorer:
             file_scores=file_scores,
             scanned_at=scanned_at,
             model_version=self.settings.MODEL_VERSION,
+            model_type=getattr(self.settings, "ML_MODEL_TYPE", "codebert"),
             confidence=confidence,
+            signal_breakdown=signal_breakdown,
             explanation=explanation,
             expires_at=scanned_at + timedelta(days=self.settings.CACHE_TTL_DB_DAYS),
             scanned_commit_sha=scanned_commit_sha,
@@ -90,20 +102,17 @@ class EnsembleScorer:
         )
         return clamp((agreement * self.AGREEMENT_WEIGHT) + (coverage * self.COVERAGE_WEIGHT))
 
-
 def weighted_mean(scores: list[FileScore]) -> float:
     if not scores:
         return 0.0
     total_weight = sum(max(1, score.size_bytes) for score in scores)
     return clamp(sum(score.score * max(1, score.size_bytes) for score in scores) / total_weight)
 
-
 def weighted_confidence(scores: list[FileScore]) -> float:
     if not scores:
         return 0.0
     total_weight = sum(max(1, score.size_bytes) for score in scores)
     return clamp(sum(score.confidence * max(1, score.size_bytes) for score in scores) / total_weight)
-
 
 def label_for_score(score: float) -> RepoLabel:
     if score > 0.5:
@@ -112,10 +121,8 @@ def label_for_score(score: float) -> RepoLabel:
         return "mixed"
     return "human"
 
-
 def clamp(value: float) -> float:
     return round(min(1.0, max(0.0, value)), 4)
-
 
 def top_signal_names(heuristic: HeuristicResult, limit: int = 3) -> list[str]:
     signal_values = heuristic.asdict()
@@ -124,7 +131,6 @@ def top_signal_names(heuristic: HeuristicResult, limit: int = 3) -> list[str]:
         weighted.append((signal_values.get(name, 0.0) * weight, name))
     weighted.sort(reverse=True)
     return [name for _, name in weighted[:limit]]
-
 
 def build_repo_explanation(file_scores: list[FileScore]) -> list[str]:
     if not file_scores:

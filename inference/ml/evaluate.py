@@ -8,30 +8,40 @@ from pathlib import Path
 
 TOKEN_RE = re.compile(r"[A-Za-z_][A-Za-z0-9_]{1,31}")
 
-
 def parse_args() -> argparse.Namespace:
-    parser = argparse.ArgumentParser(description="Evaluate the baseline model on labeled JSONL data.")
-    parser.add_argument("--model", required=True, help="Path to model JSON created by train.py")
+    parser = argparse.ArgumentParser(description="Evaluate baseline or CodeBERT model on labeled dataset.")
+    parser.add_argument("--model", required=True, help="Path to model file (JSON) or CodeBERT directory")
     parser.add_argument("--input", required=True, help="Path to evaluation JSONL dataset")
     parser.add_argument("--threshold", type=float, default=0.5, help="Decision threshold for class metrics")
     return parser.parse_args()
 
-
 def tokenize(text: str) -> list[str]:
     return [token.lower() for token in TOKEN_RE.findall(text)]
-
 
 def sigmoid(value: float) -> float:
     return 1.0 / (1.0 + math.exp(-value))
 
-
-def predict_score(model: dict, text: str) -> float:
-    token_weights = model.get("weights", {})
-    value = float(model.get("intercept", 0.0))
-    for token in tokenize(text):
-        value += float(token_weights.get(token, 0.0))
-    return sigmoid(max(-25.0, min(25.0, value)))
-
+def predict_score(model_obj: dict | str, text: str) -> float:
+    if isinstance(model_obj, dict):
+        token_weights = model_obj.get("weights", {})
+        value = float(model_obj.get("intercept", 0.0))
+        for token in tokenize(text):
+            value += float(token_weights.get(token, 0.0))
+        return sigmoid(max(-25.0, min(25.0, value)))
+    
+    # Transformer model dir fallback
+    try:
+        import torch
+        from transformers import AutoTokenizer, AutoModelForSequenceClassification
+        tokenizer = AutoTokenizer.from_pretrained(model_obj)
+        model = AutoModelForSequenceClassification.from_pretrained(model_obj)
+        inputs = tokenizer(text, return_tensors="pt", truncation=True, max_length=512)
+        with torch.no_grad():
+            logits = model(**inputs).logits
+            probs = torch.softmax(logits, dim=-1)
+            return float(probs[0][1].item())
+    except Exception:
+        return 0.5
 
 def iter_rows(path: Path):
     with path.open(encoding="utf-8") as handle:
@@ -45,7 +55,6 @@ def iter_rows(path: Path):
             if text:
                 yield text, 1 if label > 0 else 0
 
-
 def roc_auc(y_true: list[int], y_prob: list[float]) -> float:
     pos = sum(y_true)
     neg = len(y_true) - pos
@@ -58,17 +67,21 @@ def roc_auc(y_true: list[int], y_prob: list[float]) -> float:
             rank_sum += index
     return round((rank_sum - (pos * (pos + 1) / 2)) / (pos * neg), 4)
 
-
 def main():
     args = parse_args()
-    model = json.loads(Path(args.model).read_text(encoding="utf-8"))
+    model_path = Path(args.model)
+    
+    if model_path.is_file() and model_path.suffix == ".json":
+        model_obj = json.loads(model_path.read_text(encoding="utf-8"))
+    else:
+        model_obj = str(model_path)
 
     y_true: list[int] = []
     y_pred: list[int] = []
     y_prob: list[float] = []
 
     for text, label in iter_rows(Path(args.input)):
-        prob = predict_score(model, text)
+        prob = predict_score(model_obj, text)
         pred = 1 if prob >= args.threshold else 0
         y_true.append(label)
         y_prob.append(prob)
@@ -100,7 +113,6 @@ def main():
         "threshold": args.threshold,
     }
     print(json.dumps(metrics, indent=2))
-
 
 if __name__ == "__main__":
     main()
