@@ -1,0 +1,21 @@
+__pycache__/
+*.pyc
+.venv
+venv/
+env/
+.env
+
+# Datasets
+inference/dataset/
+
+# IDEs
+.vscode/
+.idea/
+
+# Build output, runtime state, training data and weights
+dist/
+.synthcode_state/
+inference/ml/dataset/*.jsonl
+inference/ml/weights/codebert_model/
+
+CHANGES.md
