@@ -9,6 +9,7 @@ The backend fetches repository files, runs statistical heuristics, and can optio
 ## Features
 
 - Repository-level confidence score and signal breakdown
+- Collapsible repository analysis card in GitHub's sidebar
 - Per-file score indicators on GitHub repository pages
 - Scan history cached in the browser
 - Optional CodeBERT inference with CPU or NVIDIA GPU support

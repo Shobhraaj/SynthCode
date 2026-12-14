@@ -195,6 +195,34 @@
   margin-bottom: 14px;
 }
 
+.synthcode-card__toggle {
+  background: transparent;
+  border: 1px solid var(--sc-border-glass);
+  border-radius: 6px;
+  color: var(--sc-text-muted);
+  cursor: pointer;
+  flex: 0 0 auto;
+  font: 600 11px var(--sc-font-family);
+  padding: 4px 7px;
+}
+
+.synthcode-card__toggle:hover {
+  border-color: var(--sc-brand-primary);
+  color: var(--sc-brand-primary);
+}
+
+.synthcode-card--collapsed {
+  padding-bottom: 12px;
+}
+
+.synthcode-card--collapsed > :not(.synthcode-card__header) {
+  display: none;
+}
+
+.synthcode-card--collapsed .synthcode-card__header {
+  margin-bottom: 0;
+}
+
 .synthcode-brand-tag {
   display: flex;
   align-items: center;

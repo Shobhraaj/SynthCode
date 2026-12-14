@@ -3,8 +3,6 @@ from __future__ import annotations
 import asyncio
 import base64
 from dataclasses import dataclass
-from email.utils import parsedate_to_datetime
-from time import time
 from typing import Any
 
 from backend.app.config import Settings
@@ -136,14 +134,10 @@ class GitHubFetcher:
     async def _respect_rate_limit(self, response) -> None:
         remaining = int(response.headers.get("X-RateLimit-Remaining") or 9999)
         if remaining == 0:
-            reset = int(response.headers.get("X-RateLimit-Reset") or time())
-            await asyncio.sleep(max(0, reset - int(time())))
+            raise GitHubServiceError(
+                "GitHub API rate limit exceeded. Set GITHUB_TOKEN in backend/.env or retry after the quota resets."
+            )
         elif remaining < self.settings.GITHUB_LOW_RATE_REMAINING:
             retry_after = response.headers.get("Retry-After")
             if retry_after and retry_after.isdigit():
                 await asyncio.sleep(min(int(retry_after), 5))
-            else:
-                reset_header = response.headers.get("X-RateLimit-Reset")
-                reset_dt = parsedate_to_datetime(reset_header).timestamp() if reset_header and not reset_header.isdigit() else None
-                if reset_dt and reset_dt > time():
-                    await asyncio.sleep(1)

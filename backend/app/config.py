@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import os
 from functools import lru_cache
+from pathlib import Path
 
 try:
     from pydantic_settings import BaseSettings
@@ -51,7 +52,7 @@ class Settings(BaseSettings):
     ML_MODEL_TYPE: str = "codebert"
 
     class Config:
-        env_file = ".env"
+        env_file = Path(__file__).resolve().parents[1] / ".env"
 
 @lru_cache
 def get_settings() -> Settings:

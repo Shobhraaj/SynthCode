@@ -8,6 +8,8 @@ const GAUGE_CIRCUMFERENCE = 138; // 2 * PI * 22 radius
 
 let currentRoute = "";
 let routeTimer = null;
+let currentScan = null;
+let cardCollapsed = false;
 
 init();
 
@@ -28,35 +30,83 @@ function observeGitHubNavigation() {
   });
 }
 
-async function renderForCurrentRoute() {
+function renderForCurrentRoute() {
   const routeKey = `${location.pathname}${location.search}`;
   const repo = parseGitHubRepo(location.pathname);
-  if (!repo) {
+  if (currentRoute !== routeKey) {
+    currentRoute = routeKey;
+    currentScan = repo
+      ? { repo, result: null, error: null, started: false }
+      : null;
     removeSynthCodeUi();
+  }
+
+  if (!repo) {
     return;
   }
 
-  if (currentRoute !== routeKey) {
-    currentRoute = routeKey;
-    removeSynthCodeUi();
+  if (!currentScan.started) {
+    currentScan.started = true;
+    ensureRepoUi(repo);
+    void analyzeRoute(repo, routeKey, currentScan);
+    return;
   }
 
-  ensureLoadingBadge(repo);
-  ensureLoadingCard(repo);
-  ensureFileBadge(repo);
+  if (hasMissingSynthCodeUi()) {
+    ensureRepoUi(repo);
+    if (currentScan.result) {
+      renderResult(repo, currentScan.result);
+    } else if (currentScan.error) {
+      renderError(repo, currentScan.error);
+    }
+  }
+}
 
+async function analyzeRoute(repo, routeKey, scan) {
   const cached = await sendMessage({ type: "SYNTHCODE_GET_CACHED", repo });
+  if (routeKey !== currentRoute || scan !== currentScan) {
+    return;
+  }
+
   if (cached?.result) {
+    scan.result = cached.result;
     renderResult(repo, cached.result);
     return;
   }
 
   const analysis = await sendMessage({ type: "SYNTHCODE_ANALYZE_REPO", repo });
+  if (routeKey !== currentRoute || scan !== currentScan) {
+    return;
+  }
+
   if (analysis?.result) {
+    scan.result = analysis.result;
     renderResult(repo, analysis.result);
   } else {
-    renderError(repo, analysis?.error || "Unable to analyze repository");
+    scan.error = analysis?.error || "Unable to analyze repository";
+    renderError(repo, scan.error);
   }
+}
+
+function ensureRepoUi(repo) {
+  ensureLoadingBadge(repo);
+  ensureLoadingCard(repo);
+  ensureFileBadge(repo);
+}
+
+function hasMissingSynthCodeUi() {
+  const repoTitle = findRepoTitle();
+  const sidebar = findSidebar();
+  const filePath = parseGitHubFilePath(location.pathname);
+  const fileHeader = filePath
+    ? document.querySelector(".Box-header, [data-testid='breadcrumbs']") || repoTitle
+    : null;
+
+  return Boolean(
+    (repoTitle && !document.getElementById(BADGE_ID)) ||
+    (sidebar && !document.getElementById(CARD_ID)) ||
+    (fileHeader && !document.getElementById(FILE_BADGE_ID))
+  );
 }
 
 function ensureLoadingBadge(repo) {
@@ -102,12 +152,14 @@ function ensureLoadingCard(repo) {
         </div>
         <h2>Analyzing repository...</h2>
       </div>
+      ${cardToggleMarkup()}
       <div class="synthcode-ring" aria-hidden="true"></div>
     </div>
     <p class="synthcode-muted" style="font-size: 12px; margin-top: 4px;">Evaluating heuristic patterns and transformer neural models...</p>
     ${disclaimerMarkup()}
   `;
   sidebar.prepend(card);
+  bindCardToggle(card);
 }
 
 function ensureFileBadge(repo) {
@@ -146,6 +198,7 @@ function renderResult(repo, result) {
   if (card) {
     card.className = `synthcode-card synthcode-card--${tone}`;
     card.innerHTML = scoreCardMarkup(repo, result, percent, label, tone);
+    bindCardToggle(card);
     card.querySelector("[data-synthcode-rescan]")?.addEventListener("click", () => rescan(repo));
   }
 
@@ -183,23 +236,39 @@ function renderError(repo, message) {
           <div class="synthcode-brand-tag">SynthCode</div>
           <h2>Analysis unavailable</h2>
         </div>
+        ${cardToggleMarkup()}
       </div>
       <p class="synthcode-muted" style="font-size: 12px; margin: 6px 0;">${escapeHtml(message)}</p>
       <button class="synthcode-action" type="button" data-synthcode-rescan>Try again</button>
       ${disclaimerMarkup()}
     `;
+    bindCardToggle(card);
     card.querySelector("[data-synthcode-rescan]")?.addEventListener("click", () => rescan(repo));
   }
 }
 
 async function rescan(repo) {
-  ensureLoadingBadge(repo);
-  ensureLoadingCard(repo);
+  if (!currentScan || currentScan.repo.owner !== repo.owner || currentScan.repo.repo !== repo.repo) {
+    return;
+  }
+
+  const routeKey = currentRoute;
+  const scan = { repo, result: null, error: null, started: true };
+  currentScan = scan;
+  removeSynthCodeUi();
+  ensureRepoUi(repo);
+
   const analysis = await sendMessage({ type: "SYNTHCODE_ANALYZE_REPO", repo, forceRescan: true });
+  if (routeKey !== currentRoute || scan !== currentScan) {
+    return;
+  }
+
   if (analysis?.result) {
+    scan.result = analysis.result;
     renderResult(repo, analysis.result);
   } else {
-    renderError(repo, analysis?.error || "Unable to analyze repository");
+    scan.error = analysis?.error || "Unable to analyze repository";
+    renderError(repo, scan.error);
   }
 }
 
@@ -221,6 +290,7 @@ function scoreCardMarkup(repo, result, percent, label, tone) {
         </div>
         <h2>${percent}% ${escapeHtml(label)}</h2>
       </div>
+      ${cardToggleMarkup()}
       <div class="synthcode-gauge-wrapper">
         <svg class="synthcode-gauge-svg" viewBox="0 0 54 54">
           <circle class="synthcode-gauge-bg" cx="27" cy="27" r="22"/>
@@ -244,6 +314,31 @@ function scoreCardMarkup(repo, result, percent, label, tone) {
     <button class="synthcode-action" type="button" data-synthcode-rescan>Rescan Repository</button>
     ${disclaimerMarkup()}
   `;
+}
+
+function cardToggleMarkup() {
+  const action = cardCollapsed ? "Show" : "Hide";
+  const label = cardCollapsed ? "Expand" : "Collapse";
+  return `<button class="synthcode-card__toggle" type="button" data-synthcode-toggle aria-expanded="${!cardCollapsed}" aria-label="${action} SynthCode details">${label}</button>`;
+}
+
+function bindCardToggle(card) {
+  const button = card.querySelector("[data-synthcode-toggle]");
+  if (!button) {
+    return;
+  }
+
+  button.setAttribute("aria-expanded", String(!cardCollapsed));
+  button.setAttribute("aria-label", `${cardCollapsed ? "Show" : "Hide"} SynthCode details`);
+  button.textContent = cardCollapsed ? "Expand" : "Collapse";
+  card.classList.toggle("synthcode-card--collapsed", cardCollapsed);
+  button.addEventListener("click", () => {
+    cardCollapsed = !cardCollapsed;
+    card.classList.toggle("synthcode-card--collapsed", cardCollapsed);
+    button.setAttribute("aria-expanded", String(!cardCollapsed));
+    button.setAttribute("aria-label", `${cardCollapsed ? "Show" : "Hide"} SynthCode details`);
+    button.textContent = cardCollapsed ? "Expand" : "Collapse";
+  });
 }
 
 function signalBreakdownMarkup(signals) {
